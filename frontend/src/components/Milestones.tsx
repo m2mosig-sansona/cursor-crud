@@ -7,7 +7,6 @@ const Milestones: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMilestone, setEditingMilestone] = useState<Milestone | null>(null);
   const [formData, setFormData] = useState({ title: '', description: '', due_date: '' });
-
   useEffect(() => {
     loadMilestones();
   }, []);
@@ -139,8 +138,8 @@ const Milestones: React.FC = () => {
                 <input
                   className="form-input"
                   type="date"
-                  value={formData.due_date}
-                  onChange={(e) => setFormData({ ...formData, due_date: e.target.value })}
+                  value={formData.due_date ? formData.due_date.split('T')[0] : ''}
+                  onChange={(e) => setFormData({ ...formData, due_date: (new Date(e.target.value)).toISOString() })}
                 />
               </div>
               <div className="form-actions">
