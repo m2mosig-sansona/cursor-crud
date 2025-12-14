@@ -1,0 +1,496 @@
+---
+description: FastAPI Clean Architecture patterns and best practices
+globs: **/*.py
+alwaysApply: false
+---
+# FastAPI Clean Architecture Rules
+
+This document outlines FastAPI patterns and conventions based on Clean Architecture principles.
+
+## Architecture Layers
+
+### Presentation Layer (Controllers)
+
+- **Controllers must be thin** - contain no logic beyond basic input validation and routing
+- Controllers validate inputs and pass them to interactors in the Application layer
+- Use Pydantic models for request/response validation at this layer only
+- Controllers act as intermediaries between the application and FastAPI
+
+```python
+# Good example
+from fastapi import APIRouter, Depends
+from app.application.commands.create_user import CreateUserInteractor
+from app.presentation.http.controllers.schemas import CreateUserRequest
+
+router = APIRouter()
+
+@router.post("/users")
+async def create_user(
+    request: CreateUserRequest,
+    interactor: CreateUserInteractor = Depends(),
+):
+    await interactor.execute(request)
+    return {"status": "created"}
+
+# Bad example - business logic in controller
+@router.post("/users")
+async def create_user(request: CreateUserRequest):
+    # Don't put business logic here
+    if request.email.endswith("@forbidden.com"):
+        raise ValueError("Email domain not allowed")
+    # ... more business logic
+```
+
+### Application Layer (Interactors)
+
+- **Interactors handle single business operations** - each interactor handles one use case step
+- Interactors are stateless and cannot call each other
+- Each interactor is invoked independently by external drivers (HTTP controllers, message consumers, scheduled jobs)
+- Interactors orchestrate domain logic and external calls
+- Use DTOs (Data Transfer Objects) for data exchange - simple, behavior-free carriers
+
+```python
+# Good example
+from dataclasses import dataclass
+from app.domain.ports.user_repository import UserRepository
+
+@dataclass
+class CreateUserDTO:
+    username: str
+    email: str
+    password: str
+
+class CreateUserInteractor:
+    def __init__(self, user_repository: UserRepository):
+        self._user_repository = user_repository
+    
+    async def execute(self, dto: CreateUserDTO) -> None:
+        # Orchestrate domain logic
+        user = User.create(dto.username, dto.email, dto.password)
+        await self._user_repository.save(user)
+```
+
+### Domain Layer
+
+- **Domain model** defines business concepts, rules, and behaviors
+- Use **value objects** for smart business types (no identity, immutable, equal by value)
+- Use **entities** for business objects (have identity and lifecycle, equal by identity)
+- Use **domain services** for behavior that doesn't belong to entities or value objects
+- Enforce invariants through encapsulation
+
+### Infrastructure Layer
+
+- **Adapters** implement ports/interfaces defined in the Application layer
+- Adapters adapt the core to external systems (databases, APIs, file systems)
+- Use dependency inversion - depend on abstractions (ports), not concrete implementations
+
+## CQRS Pattern
+
+- **Commands** (via interactors) handle write operations and business-critical reads
+- **Queries** are implemented through query services using query gateways
+- Separate read and write operations into distinct paths
+- Use query models optimized for presentation
+
+```python
+# Command example
+class CreateUserInteractor:
+    async def execute(self, dto: CreateUserDTO) -> None:
+        # Write operation
+        ...
+
+# Query example
+class ListUsersQueryService:
+    async def execute(self, filters: UserFilters) -> list[UserQueryModel]:
+        # Read operation optimized for presentation
+        ...
+```
+
+## Dependency Injection
+
+- **Avoid FastAPI's `Depends`** leaking into business layers - it creates tight coupling
+- Use framework-agnostic DI solution (e.g., Dishka)
+- Pass dependencies as constructor arguments
+- Don't create dependencies inside components - receive them instead
+
+```python
+# Good example - using Dishka
+from dishka import Provider, provide
+
+class UserProvider(Provider):
+    @provide
+    def get_user_repository(self) -> UserRepository:
+        return SQLAlchemyUserRepository()
+
+# Bad example - FastAPI Depends in business layer
+class CreateUserInteractor:
+    def __init__(self, db: Session = Depends(get_db)):  # Don't do this
+        ...
+```
+
+## Validation
+
+- **Basic validation** (structure, type safety, required fields) → Presentation layer (controllers)
+- **Business rule validation** (email domain checks, uniqueness, age requirements) → Domain/Application layer
+- Business rules often involve relationships between fields
+- **Carefully consider Pydantic** - slower than dataclasses, reduces core stability
+- If using Pydantic in business layers, use separate models from Presentation layer models
+
+```python
+# Good example - separate models
+# Presentation layer
+class CreateUserRequest(BaseModel):
+    username: str
+    email: str
+
+# Application layer
+@dataclass
+class CreateUserDTO:
+    username: str
+    email: str
+
+# Bad example - reusing Pydantic models
+from app.presentation.http.controllers.schemas import CreateUserRequest
+
+class CreateUserInteractor:
+    async def execute(self, request: CreateUserRequest):  # Don't do this
+        ...
+```
+
+## Error Handling
+
+- Use **per-route error handling** with automatic OpenAPI schema generation
+- Consider using `fastapi-error-map` for contextual error handling
+- Handle errors at appropriate layers:
+  - Presentation layer: HTTP-specific errors
+  - Application layer: Business logic errors
+  - Domain layer: Domain-specific exceptions
+
+## Authentication & Authorization
+
+- Use **session-based authentication** with JWT tokens
+- Implement **contextual RBAC** (Role-Based Access Control)
+- Store session IDs in JWT tokens
+- Handle authentication at the Presentation layer
+- Pass authenticated user context to Application layer
+
+## Data Transfer Objects (DTOs)
+
+- Use **dataclasses** for request data in Application layer (provides attribute access)
+- Use **TypedDict** for response data (approximately 2x faster to create)
+- DTOs are simple, behavior-free carriers for cross-layer transport
+- Keep DTOs separate from domain models
+
+```python
+# Good example
+from dataclasses import dataclass
+from typing import TypedDict
+
+# Request DTO
+@dataclass
+class CreateUserDTO:
+    username: str
+    email: str
+
+# Response DTO
+class UserResponse(TypedDict):
+    id: str
+    username: str
+    email: str
+```
+
+## API Design
+
+- Use RESTful conventions
+- Version APIs: `/api/v1/...`
+- Group related endpoints under routers
+- Provide health check endpoint: `/api/v1/health`
+- Document APIs with OpenAPI/Swagger
+
+## Testing
+
+- Keep controllers thin to enable easy testing
+- Test business logic independently of FastAPI
+- Use dependency injection to mock external dependencies
+- Test interactors in isolation
+
+## Performance Considerations
+
+- Use `orjson` for faster JSON serialization
+- Use `uvloop` for better async performance
+- Consider query optimization for read operations
+- Use TypedDict instead of dataclasses for response models when possible
+
+## Backend Organization & APIRouter
+
+### File Structure
+
+- Organize code into a clear package structure with `__init__.py` files
+- Use subpackages to group related functionality
+- Keep main application file (`main.py`) simple and focused on wiring
+
+```python
+# Good example - organized structure
+app/
+├── __init__.py          # Makes app a Python package
+├── main.py              # Main FastAPI app, wires everything together
+├── dependencies.py      # Shared dependencies
+├── routers/             # API routers subpackage
+│   ├── __init__.py      # Makes routers a subpackage
+│   ├── users.py         # User-related endpoints
+│   └── items.py         # Item-related endpoints
+└── internal/            # Internal/admin subpackage
+    ├── __init__.py
+    └── admin.py         # Admin endpoints
+```
+
+### APIRouter Usage
+
+- **Use `APIRouter` for organizing endpoints** - think of it as a "mini FastAPI" class
+- Create separate routers for different resource groups (users, items, admin, etc.)
+- Each router file should contain a single `router` instance
+- Use descriptive router variable names (e.g., `router`, `users_router`, `items_router`)
+
+```python
+# Good example
+from fastapi import APIRouter
+
+router = APIRouter()
+
+@router.get("/users/", tags=["users"])
+async def read_users():
+    return [{"username": "Rick"}, {"username": "Morty"}]
+
+@router.get("/users/me", tags=["users"])
+async def read_user_me():
+    return {"username": "fakecurrentuser"}
+
+# Bad example - mixing resources in one router
+router = APIRouter()
+
+@router.get("/users/")
+async def read_users():
+    ...
+
+@router.get("/items/")  # Should be in separate router
+async def read_items():
+    ...
+```
+
+### Router Configuration
+
+- **Set common configuration at router level** - prefix, tags, dependencies, responses
+- Use router-level configuration to avoid repetition across endpoints
+- Prefixes should NOT include trailing slashes (paths start with `/`)
+
+```python
+# Good example - router-level configuration
+from fastapi import APIRouter, Depends
+from ..dependencies import get_token_header
+
+router = APIRouter(
+    prefix="/items",                    # No trailing slash
+    tags=["items"],
+    dependencies=[Depends(get_token_header)],
+    responses={404: {"description": "Not found"}},
+)
+
+@router.get("/")  # Becomes /items/
+async def read_items():
+    ...
+
+@router.get("/{item_id}")  # Becomes /items/{item_id}
+async def read_item(item_id: str):
+    ...
+
+# Bad example - repeating configuration
+router = APIRouter()
+
+@router.get("/items/", tags=["items"], dependencies=[Depends(get_token_header)])
+async def read_items():
+    ...
+
+@router.get("/items/{item_id}", tags=["items"], dependencies=[Depends(get_token_header)])
+async def read_item(item_id: str):
+    ...
+```
+
+### Dependencies Organization
+
+- **Create a dedicated `dependencies.py` module** for shared dependencies
+- Use dependencies for authentication, authorization, and common validation
+- Dependencies can be applied at router level or individual endpoint level
+- Router dependencies execute first, then endpoint dependencies
+
+```python
+# Good example - dependencies.py
+from typing import Annotated
+from fastapi import Header, HTTPException
+
+async def get_token_header(x_token: Annotated[str, Header()]):
+    if x_token != "fake-super-secret-token":
+        raise HTTPException(status_code=400, detail="X-Token header invalid")
+
+async def get_query_token(token: str):
+    if token != "jessica":
+        raise HTTPException(status_code=400, detail="No Jessica token provided")
+
+# Usage in router
+from fastapi import APIRouter, Depends
+from ..dependencies import get_token_header
+
+router = APIRouter(
+    dependencies=[Depends(get_token_header)],  # Applied to all endpoints
+)
+```
+
+### Including Routers
+
+- **Import routers as modules** to avoid name collisions
+- Use `app.include_router()` to add routers to the main FastAPI app
+- Can override router configuration when including (prefix, tags, dependencies, responses)
+- Include routers in `main.py` or app factory
+
+```python
+# Good example - main.py
+from fastapi import Depends, FastAPI
+from .dependencies import get_query_token, get_token_header
+from .internal import admin
+from .routers import items, users
+
+app = FastAPI(dependencies=[Depends(get_query_token)])
+
+# Include routers
+app.include_router(users.router)
+app.include_router(items.router)
+
+# Override configuration when including
+app.include_router(
+    admin.router,
+    prefix="/admin",
+    tags=["admin"],
+    dependencies=[Depends(get_token_header)],
+    responses={418: {"description": "I'm a teapot"}},
+)
+
+# Bad example - importing router directly causes name collision
+from .routers.items import router as items_router
+from .routers.users import router as users_router  # Both named 'router'
+```
+
+### Import Patterns
+
+- **Use relative imports within the same package** - prefer `.` and `..` notation
+- Use absolute imports when importing from different packages
+- Understand Python package structure: directories with `__init__.py` are packages
+
+```python
+# Good example - relative imports
+# In app/routers/items.py
+from fastapi import APIRouter, Depends
+from ..dependencies import get_token_header  # Parent package
+
+# In app/main.py
+from .routers import items, users  # Same package
+from .internal import admin
+
+# Bad example - absolute imports when relative would work
+from app.routers.items import router  # Works but verbose
+```
+
+### Router Tags and Documentation
+
+- **Use tags for OpenAPI documentation** - groups endpoints in Swagger UI
+- Tags can be set at router level and overridden at endpoint level
+- Tags combine when set at both levels
+- Use consistent tag naming across the application
+
+```python
+# Good example
+router = APIRouter(
+    prefix="/items",
+    tags=["items"],  # Applied to all endpoints
+)
+
+@router.put(
+    "/{item_id}",
+    tags=["custom"],  # Combines with router tags: ["items", "custom"]
+)
+async def update_item(item_id: str):
+    ...
+```
+
+### Nested Routers
+
+- **Can include routers in other routers** using `router.include_router(other_router)`
+- Useful for creating hierarchical API structures
+- Must include nested router before including parent router in main app
+
+```python
+# Good example - nested routers
+# In app/routers/api.py
+from fastapi import APIRouter
+from . import v1, v2
+
+api_router = APIRouter(prefix="/api")
+api_router.include_router(v1.router, prefix="/v1")
+api_router.include_router(v2.router, prefix="/v2")
+
+# In main.py
+app.include_router(api_router)
+```
+
+### Path Operations
+
+- **Path operations can be added directly to FastAPI app** or via routers
+- Paths in routers are relative to router prefix
+- All paths must start with `/` in path operation decorators
+- Router prefix should NOT end with `/`
+
+```python
+# Good example
+router = APIRouter(prefix="/items")  # No trailing slash
+
+@router.get("/")  # Becomes /items/
+async def list_items():
+    ...
+
+@router.get("/{item_id}")  # Becomes /items/{item_id}
+async def get_item(item_id: str):
+    ...
+
+# Bad example
+router = APIRouter(prefix="/items/")  # Trailing slash
+
+@router.get("/{item_id}")  # Becomes /items//{item_id} (double slash)
+async def get_item(item_id: str):
+    ...
+```
+
+### Global Dependencies
+
+- **Set dependencies at FastAPI app level** for application-wide requirements
+- Global dependencies combine with router and endpoint dependencies
+- Execution order: global → router → endpoint → parameter dependencies
+
+```python
+# Good example
+from fastapi import Depends, FastAPI
+from .dependencies import get_query_token
+
+app = FastAPI(dependencies=[Depends(get_query_token)])  # Applied to all routes
+
+# All endpoints will have get_query_token executed
+```
+
+### Best Practices Summary
+
+1. **Organize by feature/resource** - one router per resource group
+2. **Keep routers focused** - each router handles one domain area
+3. **Use router-level configuration** - reduce repetition with prefix, tags, dependencies
+4. **Separate dependencies** - create dedicated dependencies module
+5. **Import modules, not routers directly** - avoid name collisions
+6. **Use relative imports** - within the same package structure
+7. **Keep main.py simple** - wire routers together, don't add business logic
+8. **Document with tags** - use consistent tag naming for OpenAPI docs
+9. **Test routers independently** - easier to test when routers are isolated
+10. **Version APIs** - use prefixes like `/api/v1/` for versioning

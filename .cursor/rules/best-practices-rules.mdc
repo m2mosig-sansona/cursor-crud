@@ -1,0 +1,766 @@
+---
+description: Best practices and common pitfalls to avoid in CRUD applications
+globs: **/*
+alwaysApply: false
+---
+# Best Practices Rules
+
+This document outlines best practices and common pitfalls to avoid when developing CRUD applications with React and FastAPI.
+
+## Environment Variables and Configuration
+
+### Never Hardcode Configuration Values
+
+- **Never hardcode base URLs, API endpoints, or environment-specific values**
+- Use environment variables for all configuration
+- Different values for development, staging, and production
+
+```typescript
+// Good example - Frontend
+// .env.development
+VITE_API_BASE_URL=http://localhost:8000
+
+// .env.production
+VITE_API_BASE_URL=https://api.production.com
+
+// src/services/api/client.ts
+const apiClient = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL,  // ✅ From environment
+  timeout: 10000,
+});
+
+// Bad example - Hardcoded URL
+const apiClient = axios.create({
+  baseURL: 'http://localhost:8000',  // ❌ Hardcoded
+  timeout: 10000,
+});
+```
+
+```python
+# Good example - Backend
+# config/local/config.toml
+[api]
+base_url = "http://localhost:8000"
+
+# config/prod/config.toml
+[api]
+base_url = "https://api.production.com"
+
+# src/app/setup/config/settings.py
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    api_base_url: str
+    database_url: str
+    secret_key: str
+    
+    class Config:
+        env_file = ".env"
+
+settings = Settings()  # ✅ Loaded from environment
+
+# Bad example - Hardcoded values
+DATABASE_URL = "postgresql://user:pass@localhost/db"  # ❌ Hardcoded
+SECRET_KEY = "my-secret-key"  # ❌ Hardcoded
+```
+
+### Environment Variable Naming
+
+- **Use consistent naming conventions**
+- Frontend: Prefix with `VITE_` for Vite, `REACT_APP_` for Create React App
+- Backend: Use descriptive names, group related variables
+
+```typescript
+// Good example - Frontend (Vite)
+// .env
+VITE_API_BASE_URL=http://localhost:8000
+VITE_API_TIMEOUT=10000
+VITE_ENABLE_LOGGING=true
+
+// Access in code
+const apiUrl = import.meta.env.VITE_API_BASE_URL;
+const timeout = Number(import.meta.env.VITE_API_TIMEOUT);
+
+// Bad example - Inconsistent naming
+const apiUrl = process.env.API_URL;  // ❌ No prefix, inconsistent
+```
+
+```python
+# Good example - Backend
+# .env
+DATABASE_URL=postgresql://user:pass@localhost/db
+SECRET_KEY=your-secret-key
+API_BASE_URL=http://localhost:8000
+LOG_LEVEL=INFO
+
+# Load with pydantic-settings
+class Settings(BaseSettings):
+    database_url: str = Field(alias="DATABASE_URL")
+    secret_key: str = Field(alias="SECRET_KEY")
+    api_base_url: str = Field(alias="API_BASE_URL")
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+# Bad example - Hardcoded or inconsistent
+db_url = os.getenv("db_url")  # ❌ Inconsistent naming
+```
+
+## API Client Configuration
+
+### Centralized API Configuration
+
+- **Create a single API client instance** - don't create new axios/fetch instances everywhere
+- Configure interceptors for authentication, error handling, logging
+- Use base URL from environment variables
+
+```typescript
+// Good example - Centralized API client
+// src/services/api/client.ts
+import axios from 'axios';
+
+const apiClient = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL,
+  timeout: Number(import.meta.env.VITE_API_TIMEOUT) || 10000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+// Request interceptor for auth
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('auth_token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Response interceptor for error handling
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      // Handle unauthorized
+      localStorage.removeItem('auth_token');
+      window.location.href = '/login';
+    }
+    return Promise.reject(error);
+  }
+);
+
+export default apiClient;
+
+// Usage in services
+import apiClient from './api/client';
+
+export const userService = {
+  getAll: () => apiClient.get('/api/v1/users'),
+  // ...
+};
+
+// Bad example - Creating new instances everywhere
+// ❌ Don't do this
+const response1 = await axios.get('http://localhost:8000/api/v1/users');
+const response2 = await axios.post('http://localhost:8000/api/v1/users', data);
+```
+
+### API Endpoint Constants
+
+- **Define API endpoints as constants** - avoid hardcoding paths
+- Centralize endpoint definitions
+- Use versioning consistently
+
+```typescript
+// Good example - Endpoint constants
+// src/services/api/endpoints.ts
+export const API_ENDPOINTS = {
+  USERS: {
+    BASE: '/api/v1/users',
+    LIST: '/api/v1/users',
+    DETAIL: (id: string) => `/api/v1/users/${id}`,
+    CREATE: '/api/v1/users',
+    UPDATE: (id: string) => `/api/v1/users/${id}`,
+    DELETE: (id: string) => `/api/v1/users/${id}`,
+  },
+  AUTH: {
+    LOGIN: '/api/v1/auth/login',
+    LOGOUT: '/api/v1/auth/logout',
+    REFRESH: '/api/v1/auth/refresh',
+  },
+} as const;
+
+// Usage
+import apiClient from './client';
+import { API_ENDPOINTS } from './endpoints';
+
+export const userService = {
+  getAll: () => apiClient.get(API_ENDPOINTS.USERS.LIST),
+  getById: (id: string) => apiClient.get(API_ENDPOINTS.USERS.DETAIL(id)),
+  create: (data: CreateUserDto) => apiClient.post(API_ENDPOINTS.USERS.CREATE, data),
+};
+
+// Bad example - Hardcoded endpoints
+export const userService = {
+  getAll: () => apiClient.get('/api/v1/users'),  // ❌ Hardcoded
+  getById: (id: string) => apiClient.get(`/api/v1/users/${id}`),  // ❌ Hardcoded
+};
+```
+
+## Security Best Practices
+
+### Never Commit Secrets
+
+- **Never commit API keys, passwords, secrets, or tokens to version control**
+- Use `.env` files and add them to `.gitignore`
+- Use environment-specific secret management in production
+
+```bash
+# Good example - .gitignore
+.env
+.env.local
+.env.development.local
+.env.production.local
+*.secrets.toml
+config/*/.secrets.toml
+
+# Bad example - Committing secrets
+# ❌ Don't commit files with secrets
+# config.toml with hardcoded passwords
+# .env files with API keys
+```
+
+### Input Validation
+
+- **Validate all inputs** - both frontend and backend
+- Never trust client-side validation alone
+- Use Pydantic models for backend validation
+- Use TypeScript types and runtime validation in frontend
+
+```python
+# Good example - Backend validation
+from pydantic import BaseModel, EmailStr, Field, validator
+
+class CreateUserRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr
+    password: str = Field(..., min_length=8)
+    age: int = Field(..., ge=18, le=120)
+    
+    @validator('password')
+    def validate_password(cls, v):
+        if not any(char.isdigit() for char in v):
+            raise ValueError('Password must contain at least one digit')
+        return v
+
+@router.post("/users")
+async def create_user(request: CreateUserRequest):  # ✅ Validated
+    # Request is already validated by Pydantic
+    ...
+
+# Bad example - No validation
+@router.post("/users")
+async def create_user(request: dict):  # ❌ No validation
+    username = request.get('username')  # ❌ Can be anything
+    # ...
+```
+
+```typescript
+// Good example - Frontend validation
+import { z } from 'zod';
+
+const createUserSchema = z.object({
+  username: z.string().min(3).max(50),
+  email: z.string().email(),
+  password: z.string().min(8),
+  age: z.number().min(18).max(120),
+});
+
+function UserForm() {
+  const handleSubmit = async (data: FormData) => {
+    try {
+      const validated = createUserSchema.parse(data);  // ✅ Validate
+      await userService.create(validated);
+    } catch (error) {
+      // Handle validation error
+    }
+  };
+}
+
+// Bad example - No validation
+function UserForm() {
+  const handleSubmit = async (data: FormData) => {
+    await userService.create(data);  // ❌ No validation
+  };
+}
+```
+
+### SQL Injection Prevention
+
+- **Always use parameterized queries** - never concatenate user input into SQL
+- Use ORM (SQLAlchemy) or query builders
+- Never use string formatting for SQL queries
+
+```python
+# Good example - Using ORM
+from sqlalchemy.orm import Session
+
+def get_user_by_username(db: Session, username: str):
+    return db.query(User).filter(User.username == username).first()  # ✅ Safe
+
+# Good example - Parameterized query
+def get_user_by_username_raw(db: Session, username: str):
+    result = db.execute(
+        text("SELECT * FROM users WHERE username = :username"),
+        {"username": username}  # ✅ Parameterized
+    )
+    return result.fetchone()
+
+# Bad example - SQL injection vulnerability
+def get_user_by_username_unsafe(db: Session, username: str):
+    query = f"SELECT * FROM users WHERE username = '{username}'"  # ❌ Vulnerable
+    return db.execute(query)
+```
+
+### Authentication and Authorization
+
+- **Never store passwords in plain text** - always hash them
+- Use secure session management
+- Implement proper authorization checks
+
+```python
+# Good example - Password hashing
+import bcrypt
+
+def hash_password(password: str) -> str:
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(password.encode(), salt).decode()
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode(), hashed.encode())
+
+# Bad example - Plain text passwords
+def create_user(username: str, password: str):
+    user = User(username=username, password=password)  # ❌ Plain text
+    db.save(user)
+```
+
+## Error Handling
+
+### Consistent Error Handling
+
+- **Handle errors consistently** - don't swallow exceptions silently
+- Provide meaningful error messages to users
+- Log errors for debugging
+- Use appropriate HTTP status codes
+
+```python
+# Good example - Backend error handling
+from fastapi import HTTPException
+
+@router.get("/users/{user_id}")
+async def get_user(user_id: str, query_service: GetUserQueryService = Depends()):
+    try:
+        user = await query_service.execute(user_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")  # ✅ Proper status
+        return user
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))  # ✅ Client error
+    except Exception as e:
+        logger.error(f"Error fetching user {user_id}: {e}")  # ✅ Logged
+        raise HTTPException(status_code=500, detail="Internal server error")  # ✅ Server error
+
+# Bad example - Poor error handling
+@router.get("/users/{user_id}")
+async def get_user(user_id: str):
+    user = db.query(User).filter(User.id == user_id).first()
+    return user  # ❌ Returns None if not found, no error handling
+```
+
+```typescript
+// Good example - Frontend error handling
+async function fetchUser(id: string) {
+  try {
+    const response = await apiClient.get(`/api/v1/users/${id}`);
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      if (error.response?.status === 404) {
+        throw new Error('User not found');  // ✅ User-friendly message
+      }
+      if (error.response?.status === 500) {
+        throw new Error('Server error. Please try again later.');
+      }
+    }
+    throw new Error('An unexpected error occurred');
+  }
+}
+
+// Bad example - No error handling
+async function fetchUser(id: string) {
+  const response = await apiClient.get(`/api/v1/users/${id}`);
+  return response.data;  // ❌ No error handling
+}
+```
+
+## Code Quality
+
+### Avoid Magic Numbers and Strings
+
+- **Define constants for magic values** - make code self-documenting
+- Use enums or constants instead of hardcoded strings/numbers
+
+```typescript
+// Good example - Constants
+const API_TIMEOUT = 10000;
+const MAX_RETRY_ATTEMPTS = 3;
+const DEFAULT_PAGE_SIZE = 20;
+
+const USER_ROLES = {
+  ADMIN: 'admin',
+  USER: 'user',
+  GUEST: 'guest',
+} as const;
+
+function fetchUsers() {
+  return apiClient.get('/users', {
+    timeout: API_TIMEOUT,  // ✅ Using constant
+  });
+}
+
+// Bad example - Magic numbers/strings
+function fetchUsers() {
+  return apiClient.get('/users', {
+    timeout: 10000,  // ❌ Magic number
+  });
+}
+
+if (user.role === 'admin') {  // ❌ Magic string
+  // ...
+}
+```
+
+```python
+# Good example - Constants
+from enum import Enum
+
+class UserRole(str, Enum):
+    ADMIN = "admin"
+    USER = "user"
+    GUEST = "guest"
+
+API_TIMEOUT = 10
+MAX_RETRY_ATTEMPTS = 3
+DEFAULT_PAGE_SIZE = 20
+
+def check_permission(user: User):
+    if user.role == UserRole.ADMIN:  # ✅ Using enum
+        # ...
+
+# Bad example - Magic strings
+def check_permission(user: User):
+    if user.role == "admin":  # ❌ Magic string
+        # ...
+```
+
+### DRY (Don't Repeat Yourself)
+
+- **Extract repeated code into reusable functions/components**
+- Use custom hooks for repeated logic
+- Create utility functions for common operations
+
+```typescript
+// Good example - Reusable hook
+function useApiCall<T>(endpoint: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+  
+  useEffect(() => {
+    apiClient.get(endpoint)
+      .then(response => setData(response.data))
+      .catch(setError)
+      .finally(() => setLoading(false));
+  }, [endpoint]);
+  
+  return { data, loading, error };
+}
+
+// Usage
+function UserList() {
+  const { data: users, loading, error } = useApiCall<User[]>('/api/v1/users');
+  // ...
+}
+
+// Bad example - Repeated code
+function UserList() {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    apiClient.get('/api/v1/users')
+      .then(response => setUsers(response.data))
+      .finally(() => setLoading(false));
+  }, []);
+}
+
+function ProductList() {
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    apiClient.get('/api/v1/products')  // ❌ Repeated pattern
+      .then(response => setProducts(response.data))
+      .finally(() => setLoading(false));
+  }, []);
+}
+```
+
+### Type Safety
+
+- **Use TypeScript types consistently** - avoid `any` type
+- Define interfaces for API responses
+- Use type guards for runtime type checking
+
+```typescript
+// Good example - Type safety
+interface User {
+  id: string;
+  username: string;
+  email: string;
+  createdAt: string;
+}
+
+interface ApiResponse<T> {
+  data: T;
+  message?: string;
+}
+
+async function getUser(id: string): Promise<User> {
+  const response = await apiClient.get<ApiResponse<User>>(`/api/v1/users/${id}`);
+  return response.data.data;  // ✅ Typed
+}
+
+// Bad example - No types
+async function getUser(id: string) {
+  const response = await apiClient.get(`/api/v1/users/${id}`);
+  return response.data;  // ❌ No type safety
+}
+```
+
+## Performance Best Practices
+
+### Avoid Unnecessary Re-renders
+
+- **Use React.memo, useMemo, useCallback appropriately**
+- Don't create objects/functions in render
+- Optimize expensive computations
+
+```typescript
+// Good example - Memoization
+const UserCard = React.memo(({ user }: { user: User }) => {
+  return <div>{user.name}</div>;
+});
+
+function UserList({ users }: { users: User[] }) {
+  const sortedUsers = useMemo(() => {
+    return [...users].sort((a, b) => a.name.localeCompare(b.name));
+  }, [users]);
+  
+  const handleClick = useCallback((userId: string) => {
+    console.log(userId);
+  }, []);
+  
+  return (
+    <div>
+      {sortedUsers.map(user => (
+        <UserCard key={user.id} user={user} onClick={handleClick} />
+      ))}
+    </div>
+  );
+}
+
+// Bad example - Unnecessary re-renders
+function UserList({ users }: { users: User[] }) {
+  const sortedUsers = [...users].sort((a, b) => a.name.localeCompare(b.name));  // ❌ Recomputes every render
+  
+  return (
+    <div>
+      {users.map(user => (
+        <div key={user.id} onClick={() => console.log(user.id)}>  // ❌ New function every render
+          {user.name}
+        </div>
+      ))}
+    </div>
+  );
+}
+```
+
+### Database Query Optimization
+
+- **Use proper indexing** - index frequently queried columns
+- Avoid N+1 queries - use eager loading or batch queries
+- Use pagination for large datasets
+
+```python
+# Good example - Optimized queries
+def list_users(skip: int = 0, limit: int = 20):
+    return db.query(User)\
+        .offset(skip)\
+        .limit(limit)\
+        .all()  # ✅ Paginated
+
+def get_user_with_posts(user_id: str):
+    return db.query(User)\
+        .options(joinedload(User.posts))\  # ✅ Eager loading
+        .filter(User.id == user_id)\
+        .first()
+
+# Bad example - N+1 query problem
+def get_users_with_posts():
+    users = db.query(User).all()  # ❌ Fetches all users
+    for user in users:
+        posts = db.query(Post).filter(Post.user_id == user.id).all()  # ❌ Query per user
+        user.posts = posts
+    return users
+```
+
+## Deployment Considerations
+
+### Build Configuration
+
+- **Use different build configurations for different environments**
+- Set correct environment variables at build time
+- Don't include development dependencies in production builds
+
+```typescript
+// Good example - Environment-specific builds
+// package.json
+{
+  "scripts": {
+    "build:dev": "vite build --mode development",
+    "build:staging": "vite build --mode staging",
+    "build:prod": "vite build --mode production"
+  }
+}
+
+// vite.config.ts
+export default defineConfig({
+  build: {
+    outDir: 'dist',
+    sourcemap: process.env.NODE_ENV === 'development',  // ✅ Only in dev
+    minify: process.env.NODE_ENV === 'production',  // ✅ Minify in prod
+  },
+});
+```
+
+### CORS Configuration
+
+- **Configure CORS properly** - don't allow all origins in production
+- Use environment variables for allowed origins
+
+```python
+# Good example - CORS configuration
+from fastapi.middleware.cors import CORSMiddleware
+
+allowed_origins = [
+    "http://localhost:3000",  # Development
+    "https://staging.example.com",  # Staging
+    "https://example.com",  # Production
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS.split(","),  # ✅ From environment
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Bad example - Allow all origins
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # ❌ Security risk
+    allow_credentials=True,
+)
+```
+
+## Logging and Monitoring
+
+### Proper Logging
+
+- **Log important events** - but don't log sensitive information
+- Use appropriate log levels (DEBUG, INFO, WARNING, ERROR)
+- Don't log passwords, tokens, or personal data
+
+```python
+# Good example - Proper logging
+import logging
+
+logger = logging.getLogger(__name__)
+
+def create_user(user_data: CreateUserDTO):
+    logger.info(f"Creating user: {user_data.username}")  # ✅ Log username, not password
+    try:
+        user = User.create(user_data.username, user_data.email, user_data.password)
+        logger.info(f"User created successfully: {user.id}")
+        return user
+    except Exception as e:
+        logger.error(f"Failed to create user: {e}", exc_info=True)  # ✅ Log error with stack trace
+        raise
+
+# Bad example - Logging sensitive data
+def create_user(user_data: CreateUserDTO):
+    logger.info(f"Creating user with password: {user_data.password}")  # ❌ Never log passwords
+    # ...
+```
+
+## Testing Best Practices
+
+### Write Testable Code
+
+- **Keep business logic separate from framework code**
+- Use dependency injection for testability
+- Write unit tests for business logic, integration tests for APIs
+
+```python
+# Good example - Testable code
+class CreateUserInteractor:
+    def __init__(self, user_repository: UserRepository, password_hasher: PasswordHasher):
+        self._user_repository = user_repository  # ✅ Injected dependency
+        self._password_hasher = password_hasher
+    
+    async def execute(self, dto: CreateUserDTO) -> User:
+        # Business logic here
+        hashed_password = self._password_hasher.hash(dto.password)
+        user = User.create(dto.username, dto.email, hashed_password)
+        await self._user_repository.save(user)
+        return user
+
+# Test
+def test_create_user_interactor():
+    mock_repo = MockUserRepository()
+    mock_hasher = MockPasswordHasher()
+    interactor = CreateUserInteractor(mock_repo, mock_hasher)  # ✅ Easy to test
+    # ...
+
+# Bad example - Hard to test
+async def create_user(user_data: dict):
+    db = get_db()  # ❌ Hard dependency
+    user = User(username=user_data['username'], password=hash_password(user_data['password']))
+    db.add(user)  # ❌ Hard to mock
+    db.commit()
+```
+
+## Summary of Key Rules
+
+1. ✅ **Never hardcode URLs, endpoints, or configuration** - use environment variables
+2. ✅ **Never commit secrets** - use `.env` files and `.gitignore`
+3. ✅ **Always validate inputs** - both frontend and backend
+4. ✅ **Use parameterized queries** - prevent SQL injection
+5. ✅ **Hash passwords** - never store plain text
+6. ✅ **Handle errors properly** - don't swallow exceptions
+7. ✅ **Use constants** - avoid magic numbers and strings
+8. ✅ **Follow DRY principle** - extract repeated code
+9. ✅ **Use TypeScript types** - avoid `any`
+10. ✅ **Optimize performance** - memoize, paginate, index
+11. ✅ **Configure CORS properly** - don't allow all origins
+12. ✅ **Log appropriately** - don't log sensitive data
+13. ✅ **Write testable code** - use dependency injection

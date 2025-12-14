@@ -1,0 +1,408 @@
+---
+description: Python Clean Architecture patterns and domain-driven design practices
+globs: **/*.py
+alwaysApply: false
+---
+# Python Clean Architecture Rules
+
+This document outlines Python-specific patterns for Clean Architecture and Domain-Driven Design.
+
+## Dependency Rule
+
+- **Dependencies must never point outwards within the core** (Domain and Application layers)
+- Inner layers (Domain, Application) must not depend on outer layers (Infrastructure, Presentation)
+- Use dependency inversion - depend on abstractions (ports/interfaces), not concrete implementations
+- Components within the same layer can depend on each other
+
+```python
+# Good example - Application depends on abstraction
+from app.domain.ports.user_repository import UserRepository  # Port/interface
+
+class CreateUserInteractor:
+    def __init__(self, user_repository: UserRepository):  # Abstraction
+        self._user_repository = user_repository
+
+# Bad example - Application depends on concrete implementation
+from app.infrastructure.adapters.sqlalchemy_user_repository import SQLAlchemyUserRepository
+
+class CreateUserInteractor:
+    def __init__(self, user_repository: SQLAlchemyUserRepository):  # Concrete
+        ...
+```
+
+## Domain Layer Patterns
+
+### Value Objects
+
+- **No identity** - equal by value, not by reference
+- **Immutable** - cannot be changed after creation
+- Encapsulate business rules and invariants
+- Use for smart business types
+
+```python
+# Good example
+from dataclasses import dataclass
+from typing import Self
+
+@dataclass(frozen=True)  # Immutable
+class Email:
+    value: str
+    
+    def __post_init__(self):
+        if "@" not in self.value:
+            raise ValueError("Invalid email format")
+    
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Email):
+            return False
+        return self.value.lower() == other.value.lower()  # Value comparison
+
+# Bad example - mutable value object
+@dataclass
+class Email:
+    value: str  # Can be modified
+```
+
+### Entities
+
+- **Have identity** - equal by identity, not by value
+- **Have lifecycle** - can be created, modified, deleted
+- Encapsulate business rules and invariants
+- Prefer rich entities over anemic ones when domain logic is well-established
+
+```python
+# Good example
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+@dataclass
+class User:
+    id: UUID
+    username: str
+    email: Email  # Value object
+    
+    @classmethod
+    def create(cls, username: str, email: Email) -> Self:
+        # Factory method enforces invariants
+        if len(username) < 3:
+            raise ValueError("Username too short")
+        return cls(id=uuid4(), username=username, email=email)
+    
+    def change_email(self, new_email: Email) -> None:
+        # Business logic in entity
+        if new_email == self.email:
+            raise ValueError("New email must differ")
+        self.email = new_email
+    
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, User):
+            return False
+        return self.id == other.id  # Identity comparison
+
+# Bad example - anemic entity
+@dataclass
+class User:
+    id: UUID
+    username: str
+    email: str
+    # No behavior, all logic elsewhere
+```
+
+### Domain Services
+
+- Use for **operations that don't naturally belong to entities or value objects**
+- Can contain logic that would otherwise be in entities (especially with anemic entities)
+- Should be stateless
+
+```python
+# Good example
+class UserDomainService:
+    @staticmethod
+    def can_user_access_resource(user: User, resource: Resource) -> bool:
+        # Complex business rule involving multiple entities
+        if user.is_admin:
+            return True
+        return resource.owner_id == user.id and resource.is_public
+```
+
+### Ports (Interfaces)
+
+- Define abstractions in Domain/Application layers
+- Implemented by Infrastructure layer adapters
+- Use Protocol or ABC for type safety
+
+```python
+# Good example
+from typing import Protocol
+from app.domain.entities.user import User
+from uuid import UUID
+
+class UserRepository(Protocol):
+    async def save(self, user: User) -> None:
+        ...
+    
+    async def find_by_id(self, user_id: UUID) -> User | None:
+        ...
+    
+    async def find_by_username(self, username: str) -> User | None:
+        ...
+```
+
+## Application Layer Patterns
+
+### Interactors
+
+- Handle **single business operations** (one use case step)
+- Stateless - cannot call other interactors
+- Orchestrate domain logic and external calls
+- Receive dependencies via constructor injection
+
+```python
+# Good example
+from dataclasses import dataclass
+from app.domain.ports.user_repository import UserRepository
+from app.domain.entities.user import User
+from app.domain.value_objects.email import Email
+
+@dataclass
+class CreateUserDTO:
+    username: str
+    email: str
+    password: str
+
+class CreateUserInteractor:
+    def __init__(
+        self,
+        user_repository: UserRepository,
+        password_hasher: PasswordHasher,
+    ):
+        self._user_repository = user_repository
+        self._password_hasher = password_hasher
+    
+    async def execute(self, dto: CreateUserDTO) -> None:
+        # Check uniqueness (business rule)
+        existing = await self._user_repository.find_by_username(dto.username)
+        if existing:
+            raise ValueError("Username already exists")
+        
+        # Create domain entity
+        email = Email(dto.email)
+        hashed_password = self._password_hasher.hash(dto.password)
+        user = User.create(dto.username, email, hashed_password)
+        
+        # Persist
+        await self._user_repository.save(user)
+```
+
+### DTOs (Data Transfer Objects)
+
+- Simple, behavior-free carriers for cross-layer transport
+- Use **dataclasses** for request data (attribute access convenience)
+- Use **TypedDict** for response data (faster creation, ~2x speed)
+- Keep separate from domain models
+
+```python
+# Good example
+from dataclasses import dataclass
+from typing import TypedDict
+
+# Request DTO - dataclass for convenience
+@dataclass
+class CreateUserDTO:
+    username: str
+    email: str
+
+# Response DTO - TypedDict for performance
+class UserResponse(TypedDict):
+    id: str
+    username: str
+    email: str
+```
+
+## Type Hints
+
+- **Always use type hints** for function parameters and return types
+- Use `Self` for return types of class methods
+- Use `Protocol` for structural typing
+- Use `TypedDict` for dictionary structures
+
+```python
+# Good example
+from typing import Protocol, Self
+
+class UserRepository(Protocol):
+    async def save(self, user: User) -> None:
+        ...
+
+class User:
+    @classmethod
+    def create(cls, username: str) -> Self:
+        return cls(id=uuid4(), username=username)
+```
+
+## Data Classes
+
+- Use `@dataclass` for DTOs and entities
+- Use `frozen=True` for value objects (immutability)
+- Use `slots=True` for performance-critical classes
+
+```python
+# Good example
+from dataclasses import dataclass
+
+@dataclass(frozen=True)  # Value object
+class Email:
+    value: str
+
+@dataclass  # Entity
+class User:
+    id: UUID
+    username: str
+
+@dataclass(slots=True)  # Performance-critical
+class PerformanceCriticalDTO:
+    field: str
+```
+
+## Unit of Work Pattern
+
+- Manage transactions at the Application layer
+- Coordinate multiple repository operations
+- Ensure atomicity of business operations
+
+```python
+# Good example
+class UnitOfWork(Protocol):
+    async def __aenter__(self) -> Self:
+        ...
+    
+    async def __aexit__(self, *args) -> None:
+        ...
+    
+    async def commit(self) -> None:
+        ...
+    
+    async def rollback(self) -> None:
+        ...
+
+class CreateUserInteractor:
+    def __init__(self, uow: UnitOfWork):
+        self._uow = uow
+    
+    async def execute(self, dto: CreateUserDTO) -> None:
+        async with self._uow:
+            user = User.create(dto.username, dto.email)
+            await self._uow.user_repository.save(user)
+            await self._uow.commit()
+```
+
+## Exception Handling
+
+- Define **domain-specific exceptions** in Domain layer
+- Define **application-specific exceptions** in Application layer
+- Infrastructure layer may raise domain exceptions (e.g., for database constraints)
+- Handle exceptions at appropriate layers
+
+```python
+# Good example
+# Domain layer
+class DomainException(Exception):
+    pass
+
+class UsernameAlreadyExistsError(DomainException):
+    pass
+
+# Application layer
+class ApplicationException(Exception):
+    pass
+
+# Infrastructure layer
+class SQLAlchemyUserRepository:
+    async def save(self, user: User) -> None:
+        try:
+            await self._session.add(user)
+        except IntegrityError as e:
+            if "username" in str(e):
+                raise UsernameAlreadyExistsError() from e
+            raise
+```
+
+## Encapsulation
+
+- **Enforce invariants** through encapsulation
+- Hide internal state
+- Couple data with behavior
+- Use private attributes (prefix with `_`) for internal state
+
+```python
+# Good example
+@dataclass
+class User:
+    _id: UUID
+    _username: str
+    _email: Email
+    
+    @property
+    def id(self) -> UUID:
+        return self._id
+    
+    @property
+    def username(self) -> str:
+        return self._username
+    
+    def change_username(self, new_username: str) -> None:
+        # Enforce business rules
+        if len(new_username) < 3:
+            raise ValueError("Username too short")
+        self._username = new_username
+```
+
+## Async/Await
+
+- Use `async`/`await` for I/O operations
+- Keep domain logic synchronous when possible
+- Use async repositories for database operations
+
+```python
+# Good example
+class UserRepository(Protocol):
+    async def save(self, user: User) -> None:
+        ...  # I/O operation
+
+class CreateUserInteractor:
+    async def execute(self, dto: CreateUserDTO) -> None:
+        # Orchestration can be async
+        user = User.create(dto.username, dto.email)  # Domain logic is sync
+        await self._user_repository.save(user)  # I/O is async
+```
+
+## Code Organization
+
+- Keep domain logic independent of frameworks
+- Avoid framework-specific code in Domain/Application layers
+- Use dependency injection to decouple layers
+- Group related functionality into modules
+
+```
+app/
+├── domain/
+│   ├── entities/
+│   ├── value_objects/
+│   ├── services/
+│   └── ports/
+├── application/
+│   ├── commands/
+│   ├── queries/
+│   └── common/
+├── infrastructure/
+│   └── adapters/
+└── presentation/
+    └── http/
+```
+
+## Testing
+
+- Test domain logic independently
+- Use dependency injection to mock external dependencies
+- Test interactors in isolation
+- Keep business logic testable without frameworks

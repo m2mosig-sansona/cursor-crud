@@ -1,0 +1,607 @@
+---
+description: Project structure rules for CRUD application with React frontend and FastAPI backend
+globs: **/*
+alwaysApply: false
+---
+# Project Structure Rules
+
+This document defines the project structure for a CRUD application with React frontend and FastAPI backend, following Clean Architecture principles.
+
+## Overall Project Structure
+
+```
+project-root/
+├── backend/                 # FastAPI backend application
+│   ├── src/
+│   │   └── app/
+│   ├── tests/
+│   ├── alembic/            # Database migrations
+│   ├── config/             # Configuration files
+│   ├── pyproject.toml      # Python dependencies
+│   └── requirements.txt     # Alternative dependency file
+├── frontend/               # React frontend application
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── tsconfig.json       # TypeScript config
+├── .gitignore
+├── README.md
+└── docker-compose.yml      # Optional: for containerization
+```
+
+## Backend Structure (FastAPI)
+
+### Clean Architecture Layers
+
+```
+backend/
+├── src/
+│   └── app/
+│       ├── domain/                      # Domain layer (core business logic)
+│       │   ├── entities/                # Domain entities
+│       │   │   ├── __init__.py
+│       │   │   ├── base.py             # Base entity class
+│       │   │   └── user.py              # Example: User entity
+│       │   ├── value_objects/          # Value objects
+│       │   │   ├── __init__.py
+│       │   │   ├── base.py
+│       │   │   └── email.py             # Example: Email value object
+│       │   ├── services/               # Domain services
+│       │   │   ├── __init__.py
+│       │   │   └── user_service.py
+│       │   ├── ports/                  # Interfaces/abstractions
+│       │   │   ├── __init__.py
+│       │   │   └── repositories/       # Repository interfaces
+│       │   │       ├── __init__.py
+│       │   │       └── user_repository.py
+│       │   ├── exceptions/             # Domain exceptions
+│       │   │   ├── __init__.py
+│       │   │   └── domain_exceptions.py
+│       │   └── enums/                  # Domain enums
+│       │       ├── __init__.py
+│       │       └── user_status.py
+│       │
+│       ├── application/                # Application layer (use cases)
+│       │   ├── commands/              # Write operations (CQRS)
+│       │   │   ├── __init__.py
+│       │   │   ├── create_user.py     # CreateUserInteractor
+│       │   │   ├── update_user.py     # UpdateUserInteractor
+│       │   │   └── delete_user.py     # DeleteUserInteractor
+│       │   ├── queries/               # Read operations (CQRS)
+│       │   │   ├── __init__.py
+│       │   │   ├── get_user.py        # GetUserQueryService
+│       │   │   └── list_users.py      # ListUsersQueryService
+│       │   ├── common/                # Shared application logic
+│       │   │   ├── __init__.py
+│       │   │   ├── services/          # Application services
+│       │   │   │   └── authorization.py
+│       │   │   ├── ports/             # Application ports
+│       │   │   │   └── unit_of_work.py
+│       │   │   └── exceptions/        # Application exceptions
+│       │   │       └── application_exceptions.py
+│       │   └── dto/                   # Data Transfer Objects
+│       │       ├── __init__.py
+│       │       └── user_dto.py
+│       │
+│       ├── infrastructure/            # Infrastructure layer (adapters)
+│       │   ├── adapters/              # Port implementations
+│       │   │   ├── __init__.py
+│       │   │   └── repositories/     # Repository implementations
+│       │   │       ├── __init__.py
+│       │   │       └── sqlalchemy_user_repository.py
+│       │   ├── persistence/          # Database setup
+│       │   │   ├── __init__.py
+│       │   │   ├── database.py       # Database connection
+│       │   │   └── models/           # SQLAlchemy models
+│       │   │       ├── __init__.py
+│       │   │       └── user_model.py
+│       │   ├── auth/                 # Authentication context
+│       │   │   ├── __init__.py
+│       │   │   ├── session.py
+│       │   │   └── jwt_handler.py
+│       │   └── exceptions/           # Infrastructure exceptions
+│       │       └── infrastructure_exceptions.py
+│       │
+│       ├── presentation/             # Presentation layer (controllers)
+│       │   └── http/                 # HTTP interface
+│       │       ├── __init__.py
+│       │       ├── dependencies.py   # FastAPI dependencies
+│       │       ├── errors/           # Error handlers
+│       │       │   ├── __init__.py
+│       │       │   └── error_handlers.py
+│       │       ├── middleware/     # Custom middleware
+│       │       │   └── __init__.py
+│       │       └── routers/        # API routers
+│       │           ├── __init__.py
+│       │           ├── users.py    # User endpoints router
+│       │           └── health.py   # Health check router
+│       │
+│       ├── setup/                    # Application setup
+│       │   ├── __init__.py
+│       │   ├── ioc/                 # Dependency injection
+│       │   │   ├── __init__.py
+│       │   │   └── container.py
+│       │   ├── config/              # Configuration
+│       │   │   ├── __init__.py
+│       │   │   └── settings.py
+│       │   └── app_factory.py       # App factory
+│       │
+│       └── run.py                    # Application entry point
+│
+├── tests/                           # Test files mirror src structure
+│   ├── unit/
+│   │   ├── domain/
+│   │   ├── application/
+│   │   └── infrastructure/
+│   ├── integration/
+│   │   └── api/
+│   └── conftest.py                  # Pytest configuration
+│
+├── alembic/                         # Database migrations
+│   ├── versions/
+│   ├── env.py
+│   └── script.py.mako
+│
+├── config/                          # Configuration files
+│   ├── local/
+│   │   ├── config.toml
+│   │   └── .secrets.toml
+│   └── dev/
+│
+├── scripts/                         # Utility scripts
+│   └── init_db.py
+│
+├── pyproject.toml
+├── alembic.ini
+└── README.md
+```
+
+### Backend File Naming Conventions
+
+- **Python files**: Use `snake_case.py` (e.g., `user_repository.py`)
+- **Classes**: Use `PascalCase` (e.g., `UserRepository`, `CreateUserInteractor`)
+- **Functions/variables**: Use `snake_case` (e.g., `get_user_by_id`, `user_id`)
+- **Constants**: Use `UPPER_SNAKE_CASE` (e.g., `MAX_RETRY_COUNT`)
+- **Interfaces/Protocols**: Use descriptive names ending with the type (e.g., `UserRepository`, `EmailValueObject`)
+
+### Backend Directory Rules
+
+1. **Domain Layer** (`domain/`)
+   - Contains pure business logic, no framework dependencies
+   - Entities, value objects, domain services, ports
+   - No imports from outer layers
+
+2. **Application Layer** (`application/`)
+   - Contains use cases (interactors/commands/queries)
+   - Can import from domain layer only
+   - DTOs for data transfer
+
+3. **Infrastructure Layer** (`infrastructure/`)
+   - Implements ports defined in domain/application layers
+   - Database adapters, external service clients
+   - Can import from domain and application layers
+
+4. **Presentation Layer** (`presentation/`)
+   - HTTP controllers, routers, request/response models
+   - FastAPI-specific code
+   - Can import from all inner layers
+
+## Frontend Structure (React)
+
+```
+frontend/
+├── public/
+│   ├── index.html
+│   └── favicon.ico
+│
+├── src/
+│   ├── components/                  # Reusable UI components
+│   │   ├── common/                  # Common/shared components
+│   │   │   ├── Button/
+│   │   │   │   ├── Button.tsx
+│   │   │   │   ├── Button.module.css
+│   │   │   │   ├── Button.test.tsx
+│   │   │   │   └── index.ts
+│   │   │   ├── Input/
+│   │   │   ├── Modal/
+│   │   │   └── LoadingSpinner/
+│   │   ├── layout/                  # Layout components
+│   │   │   ├── Header/
+│   │   │   ├── Sidebar/
+│   │   │   └── Footer/
+│   │   └── forms/                   # Form components
+│   │       ├── UserForm/
+│   │       └── SearchForm/
+│   │
+│   ├── features/                    # Feature-based modules
+│   │   ├── users/                   # User feature module
+│   │   │   ├── components/          # Feature-specific components
+│   │   │   │   ├── UserList/
+│   │   │   │   ├── UserCard/
+│   │   │   │   └── UserDetails/
+│   │   │   ├── hooks/               # Feature-specific hooks
+│   │   │   │   ├── useUsers.ts
+│   │   │   │   ├── useUser.ts
+│   │   │   │   └── useCreateUser.ts
+│   │   │   ├── services/           # API service functions
+│   │   │   │   └── userService.ts
+│   │   │   ├── types/              # TypeScript types
+│   │   │   │   └── user.types.ts
+│   │   │   ├── utils/             # Feature utilities
+│   │   │   │   └── userHelpers.ts
+│   │   │   └── index.ts           # Feature exports
+│   │   └── auth/                   # Authentication feature
+│   │       ├── components/
+│   │       ├── hooks/
+│   │       └── services/
+│   │
+│   ├── pages/                       # Page components (routes)
+│   │   ├── Home/
+│   │   │   ├── Home.tsx
+│   │   │   └── index.ts
+│   │   ├── Users/
+│   │   │   ├── Users.tsx
+│   │   │   ├── Users.module.css
+│   │   │   └── index.ts
+│   │   ├── UserDetail/
+│   │   └── NotFound/
+│   │
+│   ├── hooks/                       # Shared custom hooks
+│   │   ├── useFetch.ts
+│   │   ├── useLocalStorage.ts
+│   │   └── useDebounce.ts
+│   │
+│   ├── services/                    # API services
+│   │   ├── api/
+│   │   │   ├── client.ts           # Axios/Fetch setup
+│   │   │   ├── endpoints.ts        # API endpoints
+│   │   │   └── interceptors.ts     # Request/response interceptors
+│   │   ├── userService.ts
+│   │   └── authService.ts
+│   │
+│   ├── store/                       # State management (if using Redux/Zustand)
+│   │   ├── slices/
+│   │   │   └── userSlice.ts
+│   │   └── store.ts
+│   │
+│   ├── types/                       # Global TypeScript types
+│   │   ├── api.types.ts
+│   │   ├── user.types.ts
+│   │   └── common.types.ts
+│   │
+│   ├── utils/                       # Utility functions
+│   │   ├── formatters.ts
+│   │   ├── validators.ts
+│   │   └── constants.ts
+│   │
+│   ├── context/                     # React Context providers
+│   │   ├── AuthContext.tsx
+│   │   └── ThemeContext.tsx
+│   │
+│   ├── routes/                      # Route configuration
+│   │   ├── routes.tsx
+│   │   └── PrivateRoute.tsx
+│   │
+│   ├── styles/                      # Global styles
+│   │   ├── globals.css
+│   │   └── variables.css
+│   │
+│   ├── App.tsx                      # Root component
+│   ├── main.tsx                     # Entry point
+│   └── vite-env.d.ts                # Vite type definitions
+│
+├── package.json
+├── tsconfig.json
+├── vite.config.ts                   # Or webpack.config.js
+└── .eslintrc.json
+```
+
+### Frontend File Naming Conventions
+
+- **Component files**: Use `PascalCase.tsx` (e.g., `UserCard.tsx`)
+- **Component directories**: Use `PascalCase/` matching component name
+- **Hook files**: Use `camelCase.ts` with `use` prefix (e.g., `useUsers.ts`)
+- **Service files**: Use `camelCase.ts` (e.g., `userService.ts`)
+- **Type files**: Use `camelCase.types.ts` (e.g., `user.types.ts`)
+- **Utility files**: Use `camelCase.ts` (e.g., `formatters.ts`)
+- **Constants**: Use `camelCase.ts` or `constants.ts`
+
+### Frontend Directory Rules
+
+1. **Components** (`components/`)
+   - Reusable UI components
+   - Organized by type: common, layout, forms
+   - Each component in its own directory with related files
+
+2. **Features** (`features/`)
+   - Feature-based organization
+   - Each feature is self-contained with components, hooks, services, types
+   - Follows feature-sliced design principles
+
+3. **Pages** (`pages/`)
+   - Top-level route components
+   - One page per route
+   - Can import from features, components, hooks, services
+
+4. **Services** (`services/`)
+   - API communication layer
+   - Centralized API client configuration
+   - Service functions for each resource
+
+5. **Hooks** (`hooks/`)
+   - Shared custom hooks
+   - Feature-specific hooks go in `features/[feature]/hooks/`
+
+6. **Types** (`types/`)
+   - Global TypeScript type definitions
+   - Feature-specific types go in `features/[feature]/types/`
+
+## CRUD Operations Structure
+
+### Backend CRUD Structure
+
+For each resource (e.g., `users`):
+
+```
+backend/src/app/
+├── domain/
+│   ├── entities/
+│   │   └── user.py                    # User entity
+│   ├── value_objects/
+│   │   └── email.py                   # Email value object
+│   └── ports/
+│       └── repositories/
+│           └── user_repository.py     # UserRepository interface
+│
+├── application/
+│   ├── commands/                      # Write operations
+│   │   ├── create_user.py            # CreateUserInteractor
+│   │   ├── update_user.py            # UpdateUserInteractor
+│   │   └── delete_user.py            # DeleteUserInteractor
+│   ├── queries/                       # Read operations
+│   │   ├── get_user.py               # GetUserQueryService
+│   │   └── list_users.py             # ListUsersQueryService
+│   └── dto/
+│       └── user_dto.py                # UserDTO
+│
+├── infrastructure/
+│   └── adapters/
+│       └── repositories/
+│           └── sqlalchemy_user_repository.py  # UserRepository implementation
+│
+└── presentation/
+    └── http/
+        └── routers/
+            └── users.py               # User endpoints router
+```
+
+### Frontend CRUD Structure
+
+For each resource (e.g., `users`):
+
+```
+frontend/src/
+├── features/
+│   └── users/
+│       ├── components/
+│       │   ├── UserList/             # List view component
+│       │   ├── UserCard/             # Card component for list
+│       │   ├── UserForm/             # Create/Edit form
+│       │   └── UserDetails/          # Detail view component
+│       ├── hooks/
+│       │   ├── useUsers.ts           # List users hook
+│       │   ├── useUser.ts            # Get single user hook
+│       │   ├── useCreateUser.ts      # Create user hook
+│       │   ├── useUpdateUser.ts      # Update user hook
+│       │   └── useDeleteUser.ts      # Delete user hook
+│       ├── services/
+│       │   └── userService.ts        # API service functions
+│       ├── types/
+│       │   └── user.types.ts         # User type definitions
+│       └── index.ts                   # Feature exports
+│
+├── pages/
+│   ├── Users/                         # Users list page
+│   ├── UserDetail/                    # User detail page
+│   └── UserCreate/                    # User create page
+│
+└── services/
+    └── api/
+        └── endpoints.ts               # API endpoint definitions
+```
+
+## API Endpoint Structure
+
+### Backend API Routes
+
+```python
+# backend/src/app/presentation/http/routers/users.py
+from fastapi import APIRouter, Depends
+from app.application.commands.create_user import CreateUserInteractor
+from app.application.queries.get_user import GetUserQueryService
+# ... other imports
+
+router = APIRouter(
+    prefix="/api/v1/users",
+    tags=["users"],
+)
+
+@router.post("/", status_code=201)
+async def create_user(
+    request: CreateUserRequest,
+    interactor: CreateUserInteractor = Depends(),
+):
+    """Create a new user"""
+    await interactor.execute(request)
+    return {"status": "created"}
+
+@router.get("/")
+async def list_users(
+    query_service: ListUsersQueryService = Depends(),
+):
+    """List all users"""
+    return await query_service.execute()
+
+@router.get("/{user_id}")
+async def get_user(
+    user_id: str,
+    query_service: GetUserQueryService = Depends(),
+):
+    """Get user by ID"""
+    return await query_service.execute(user_id)
+
+@router.put("/{user_id}")
+async def update_user(
+    user_id: str,
+    request: UpdateUserRequest,
+    interactor: UpdateUserInteractor = Depends(),
+):
+    """Update user"""
+    await interactor.execute(user_id, request)
+    return {"status": "updated"}
+
+@router.delete("/{user_id}")
+async def delete_user(
+    user_id: str,
+    interactor: DeleteUserInteractor = Depends(),
+):
+    """Delete user"""
+    await interactor.execute(user_id)
+    return {"status": "deleted"}
+```
+
+### Frontend API Service
+
+```typescript
+// frontend/src/services/userService.ts
+import { apiClient } from './api/client';
+import { User, CreateUserDto, UpdateUserDto } from '../features/users/types/user.types';
+
+export const userService = {
+  getAll: async (): Promise<User[]> => {
+    const response = await apiClient.get<User[]>('/api/v1/users');
+    return response.data;
+  },
+
+  getById: async (id: string): Promise<User> => {
+    const response = await apiClient.get<User>(`/api/v1/users/${id}`);
+    return response.data;
+  },
+
+  create: async (data: CreateUserDto): Promise<User> => {
+    const response = await apiClient.post<User>('/api/v1/users', data);
+    return response.data;
+  },
+
+  update: async (id: string, data: UpdateUserDto): Promise<User> => {
+    const response = await apiClient.put<User>(`/api/v1/users/${id}`, data);
+    return response.data;
+  },
+
+  delete: async (id: string): Promise<void> => {
+    await apiClient.delete(`/api/v1/users/${id}`);
+  },
+};
+```
+
+## Import Rules
+
+### Backend Imports
+
+- **Domain layer**: No imports from outer layers
+- **Application layer**: Can import from domain only
+- **Infrastructure layer**: Can import from domain and application
+- **Presentation layer**: Can import from all layers
+
+```python
+# Good example - Application layer importing from Domain
+from app.domain.entities.user import User
+from app.domain.ports.repositories.user_repository import UserRepository
+
+# Bad example - Domain importing from Application
+from app.application.dto.user_dto import UserDTO  # ❌ Don't do this
+```
+
+### Frontend Imports
+
+- **Components**: Can import from hooks, services, types, utils
+- **Features**: Self-contained, can import from shared (hooks, services, types, utils)
+- **Pages**: Can import from features, components, hooks, services
+- **Services**: Can import from types, utils, api client
+- **Avoid circular dependencies**: Features should not import from each other
+
+```typescript
+// Good example - Feature importing shared utilities
+import { useFetch } from '@/hooks/useFetch';
+import { formatDate } from '@/utils/formatters';
+
+// Bad example - Feature importing from another feature
+import { useProducts } from '@/features/products/hooks/useProducts';  // ❌ Avoid
+```
+
+## Configuration Files
+
+### Backend Configuration
+
+- **`pyproject.toml`**: Python project configuration, dependencies
+- **`alembic.ini`**: Database migration configuration
+- **`config/*.toml`**: Application configuration files
+- **`.env`**: Environment variables (not committed)
+
+### Frontend Configuration
+
+- **`package.json`**: Node dependencies and scripts
+- **`tsconfig.json`**: TypeScript configuration
+- **`vite.config.ts`** or **`webpack.config.js`**: Build tool configuration
+- **`.eslintrc.json`**: Linting rules
+- **`.env`**: Environment variables (not committed)
+
+## Testing Structure
+
+### Backend Tests
+
+```
+tests/
+├── unit/
+│   ├── domain/
+│   │   ├── entities/
+│   │   └── value_objects/
+│   ├── application/
+│   │   ├── commands/
+│   │   └── queries/
+│   └── infrastructure/
+├── integration/
+│   └── api/
+│       └── test_users_api.py
+└── conftest.py
+```
+
+### Frontend Tests
+
+```
+src/
+├── components/
+│   └── Button/
+│       └── Button.test.tsx
+├── features/
+│   └── users/
+│       ├── hooks/
+│       │   └── useUsers.test.ts
+│       └── services/
+│           └── userService.test.ts
+└── __tests__/              # Global test utilities
+    └── setup.ts
+```
+
+## Best Practices Summary
+
+1. **Separation of Concerns**: Each layer has a clear responsibility
+2. **Dependency Direction**: Inner layers don't depend on outer layers
+3. **Feature-Based Frontend**: Organize by features, not by file type
+4. **Consistent Naming**: Follow naming conventions consistently
+5. **One Component Per File**: Keep components isolated
+6. **Co-location**: Keep related files together (component + styles + tests)
+7. **Clear API Structure**: RESTful endpoints with versioning
+8. **Type Safety**: Use TypeScript in frontend, type hints in Python
+9. **Test Organization**: Mirror source structure in tests
+10. **Documentation**: Include README files in major directories

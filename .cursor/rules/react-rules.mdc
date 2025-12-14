@@ -1,0 +1,649 @@
+---
+description: React framework best practices and patterns from official documentation
+globs: **/*.{js,jsx,ts,tsx}
+alwaysApply: false
+---
+# React Framework Rules
+
+This document outlines React patterns and best practices based on the official React documentation.
+
+## Functional Components
+
+- **Prefer functional components over class components** - they are simpler and more modern
+- Functional components with hooks can handle all use cases that class components could
+- Use arrow functions or regular function declarations for components
+
+```tsx
+// Good example - functional component
+function UserProfile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null);
+  // ...
+  return <div>{user?.name}</div>;
+}
+
+// Also good - arrow function
+const UserProfile = ({ userId }: { userId: string }) => {
+  const [user, setUser] = useState(null);
+  // ...
+  return <div>{user?.name}</div>;
+};
+
+// Bad example - class component (avoid unless necessary)
+class UserProfile extends React.Component {
+  // ...
+}
+```
+
+## Rules of Hooks
+
+### Call Hooks at the Top Level
+
+- **Never call hooks inside loops, conditions, or nested functions**
+- Always call hooks at the top level of your React function
+- This ensures hooks are called in the same order on every render
+
+```tsx
+// Good example
+function UserProfile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  
+  useEffect(() => {
+    // Fetch user data
+  }, [userId]);
+  
+  if (loading) {
+    return <div>Loading...</div>;
+  }
+  
+  return <div>{user?.name}</div>;
+}
+
+// Bad example - hook inside condition
+function UserProfile({ userId }: { userId: string }) {
+  if (userId) {
+    const [user, setUser] = useState(null);  // ❌ Don't do this
+  }
+  // ...
+}
+
+// Bad example - hook inside loop
+function UserList({ users }: { users: User[] }) {
+  return (
+    <ul>
+      {users.map(user => {
+        const [expanded, setExpanded] = useState(false);  // ❌ Don't do this
+        return <li key={user.id}>{user.name}</li>;
+      })}
+    </ul>
+  );
+}
+```
+
+### Call Hooks from React Functions Only
+
+- **Only call hooks from React function components or custom hooks**
+- Don't call hooks from regular JavaScript functions, event handlers, or class components
+
+```tsx
+// Good example - custom hook
+function useUser(userId: string) {
+  const [user, setUser] = useState(null);
+  useEffect(() => {
+    // Fetch user
+  }, [userId]);
+  return user;
+}
+
+// Good example - using hook in component
+function UserProfile({ userId }: { userId: string }) {
+  const user = useUser(userId);
+  return <div>{user?.name}</div>;
+}
+
+// Bad example - hook in regular function
+function fetchUserData(userId: string) {
+  const [user, setUser] = useState(null);  // ❌ Don't do this
+  // ...
+}
+```
+
+## useState Hook
+
+- **Use `useState` for component-local state**
+- Initialize state with a value or a function (for expensive initializations)
+- Use functional updates when new state depends on previous state
+
+```tsx
+// Good example
+function Counter() {
+  const [count, setCount] = useState(0);
+  
+  const increment = () => {
+    setCount(prevCount => prevCount + 1);  // Functional update
+  };
+  
+  return <button onClick={increment}>{count}</button>;
+}
+
+// Good example - expensive initialization
+function ExpensiveComponent() {
+  const [data, setData] = useState(() => {
+    // Expensive computation only runs once
+    return computeExpensiveValue();
+  });
+  // ...
+}
+
+// Bad example - direct state update when depending on previous state
+function Counter() {
+  const [count, setCount] = useState(0);
+  
+  const increment = () => {
+    setCount(count + 1);  // ❌ Can cause bugs with async updates
+  };
+  // ...
+}
+```
+
+## useEffect Hook
+
+- **Use `useEffect` for side effects** - data fetching, subscriptions, DOM manipulation
+- Always specify dependencies correctly in the dependency array
+- Return cleanup function for subscriptions, timers, and event listeners
+
+```tsx
+// Good example - with cleanup
+function ChatRoom({ roomId }: { roomId: string }) {
+  useEffect(() => {
+    const connection = createConnection(roomId);
+    connection.connect();
+    
+    return () => {
+      connection.disconnect();  // Cleanup
+    };
+  }, [roomId]);  // Re-run when roomId changes
+  
+  return <div>Chat Room {roomId}</div>;
+}
+
+// Good example - empty dependency array (runs once)
+function App() {
+  useEffect(() => {
+    // Initialize app
+    initializeApp();
+  }, []);  // Runs only on mount
+  
+  return <div>App</div>;
+}
+
+// Bad example - missing dependencies
+function UserProfile({ userId }: { userId: string }) {
+  const [user, setUser] = useState(null);
+  
+  useEffect(() => {
+    fetchUser(userId).then(setUser);
+  }, []);  // ❌ Missing userId dependency
+  
+  return <div>{user?.name}</div>;
+}
+
+// Bad example - no cleanup
+function Timer() {
+  useEffect(() => {
+    const interval = setInterval(() => {
+      console.log('Tick');
+    }, 1000);
+    // ❌ Missing cleanup - memory leak!
+  }, []);
+  
+  return <div>Timer</div>;
+}
+```
+
+## Custom Hooks
+
+- **Prefix custom hooks with `use`** - follows React's naming convention
+- Extract reusable stateful logic into custom hooks
+- Custom hooks can call other hooks
+- Return values that components need
+
+```tsx
+// Good example - custom hook
+function useFetch<T>(url: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<Error | null>(null);
+  
+  useEffect(() => {
+    setLoading(true);
+    fetch(url)
+      .then(res => res.json())
+      .then(setData)
+      .catch(setError)
+      .finally(() => setLoading(false));
+  }, [url]);
+  
+  return { data, loading, error };
+}
+
+// Usage
+function UserProfile({ userId }: { userId: string }) {
+  const { data: user, loading, error } = useFetch<User>(`/api/users/${userId}`);
+  
+  if (loading) return <div>Loading...</div>;
+  if (error) return <div>Error: {error.message}</div>;
+  
+  return <div>{user?.name}</div>;
+}
+
+// Bad example - not prefixed with 'use'
+function fetchUser(userId: string) {  // ❌ Should be useFetchUser
+  const [user, setUser] = useState(null);
+  // ...
+  return user;
+}
+```
+
+## useCallback and useMemo
+
+- **Use `useCallback` to memoize functions** - prevents unnecessary re-renders
+- **Use `useMemo` to memoize expensive computations** - only recompute when dependencies change
+- Don't overuse - only when there's a performance benefit
+
+```tsx
+// Good example - useCallback
+function Parent({ items }: { items: Item[] }) {
+  const [filter, setFilter] = useState('');
+  
+  const handleFilter = useCallback((item: Item) => {
+    return item.name.includes(filter);
+  }, [filter]);
+  
+  return <Child items={items} onFilter={handleFilter} />;
+}
+
+// Good example - useMemo
+function ExpensiveComponent({ items }: { items: Item[] }) {
+  const sortedItems = useMemo(() => {
+    return items.sort((a, b) => a.name.localeCompare(b.name));
+  }, [items]);
+  
+  return <div>{sortedItems.map(item => <div key={item.id}>{item.name}</div>)}</div>;
+}
+
+// Bad example - unnecessary memoization
+function SimpleComponent({ name }: { name: string }) {
+  const greeting = useMemo(() => `Hello, ${name}!`, [name]);  // ❌ Overkill
+  return <div>{greeting}</div>;
+}
+```
+
+## Component Composition
+
+- **Compose components instead of inheritance** - React favors composition
+- Use children prop for flexible component composition
+- Break down complex components into smaller, reusable pieces
+
+```tsx
+// Good example - composition with children
+function Card({ children, title }: { children: React.ReactNode; title: string }) {
+  return (
+    <div className="card">
+      <h2>{title}</h2>
+      <div className="card-content">{children}</div>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <Card title="User Profile">
+      <UserProfile userId="123" />
+    </Card>
+  );
+}
+
+// Good example - multiple composition patterns
+function Layout({ header, sidebar, content }: {
+  header: React.ReactNode;
+  sidebar: React.ReactNode;
+  content: React.ReactNode;
+}) {
+  return (
+    <div className="layout">
+      <header>{header}</header>
+      <aside>{sidebar}</aside>
+      <main>{content}</main>
+    </div>
+  );
+}
+```
+
+## Props and PropTypes
+
+- **Define prop types clearly** - use TypeScript or PropTypes
+- Keep props interface close to component definition
+- Use default props for optional values
+- Destructure props for cleaner code
+
+```tsx
+// Good example - TypeScript
+interface UserCardProps {
+  userId: string;
+  showEmail?: boolean;
+  onSelect?: (userId: string) => void;
+}
+
+function UserCard({ userId, showEmail = false, onSelect }: UserCardProps) {
+  // ...
+}
+
+// Good example - PropTypes (JavaScript)
+import PropTypes from 'prop-types';
+
+function UserCard({ userId, showEmail = false, onSelect }) {
+  // ...
+}
+
+UserCard.propTypes = {
+  userId: PropTypes.string.isRequired,
+  showEmail: PropTypes.bool,
+  onSelect: PropTypes.func,
+};
+
+// Bad example - no type definition
+function UserCard({ userId, showEmail, onSelect }) {  // ❌ Unclear types
+  // ...
+}
+```
+
+## Event Handling
+
+- **Use camelCase for event handlers** - `onClick`, `onChange`, etc.
+- Pass functions, not function calls (unless you want immediate execution)
+- Use arrow functions or bind for event handlers that need parameters
+
+```tsx
+// Good example
+function Button({ onClick, label }: { onClick: () => void; label: string }) {
+  return <button onClick={onClick}>{label}</button>;
+}
+
+// Good example - with parameters
+function ItemList({ items }: { items: Item[] }) {
+  const handleClick = (itemId: string) => {
+    console.log('Clicked:', itemId);
+  };
+  
+  return (
+    <ul>
+      {items.map(item => (
+        <li key={item.id} onClick={() => handleClick(item.id)}>
+          {item.name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// Bad example - calling function immediately
+function Button({ onClick, label }: { onClick: () => void; label: string }) {
+  return <button onClick={onClick()}>{label}</button>;  // ❌ Calls immediately
+}
+```
+
+## Conditional Rendering
+
+- **Use conditional rendering patterns** - ternary, logical AND, or early returns
+- Keep conditional logic clear and readable
+- Use early returns for guard clauses
+
+```tsx
+// Good example - early return
+function UserProfile({ user }: { user: User | null }) {
+  if (!user) {
+    return <div>Loading...</div>;
+  }
+  
+  return (
+    <div>
+      <h1>{user.name}</h1>
+      <p>{user.email}</p>
+    </div>
+  );
+}
+
+// Good example - ternary
+function App({ isLoggedIn }: { isLoggedIn: boolean }) {
+  return (
+    <div>
+      {isLoggedIn ? <Dashboard /> : <LoginForm />}
+    </div>
+  );
+}
+
+// Good example - logical AND
+function NotificationList({ notifications }: { notifications: Notification[] }) {
+  return (
+    <div>
+      {notifications.length > 0 && (
+        <ul>
+          {notifications.map(n => <li key={n.id}>{n.message}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+```
+
+## Lists and Keys
+
+- **Always provide keys for list items** - helps React identify which items changed
+- Use stable, unique identifiers for keys (prefer IDs over indices)
+- Keys should be unique among siblings, not globally unique
+
+```tsx
+// Good example - using ID as key
+function UserList({ users }: { users: User[] }) {
+  return (
+    <ul>
+      {users.map(user => (
+        <li key={user.id}>{user.name}</li>
+      ))}
+    </ul>
+  );
+}
+
+// Bad example - using index as key (when items can be reordered)
+function UserList({ users }: { users: User[] }) {
+  return (
+    <ul>
+      {users.map((user, index) => (
+        <li key={index}>{user.name}</li>  // ❌ Can cause bugs if list reorders
+      ))}
+    </ul>
+  );
+}
+
+// Bad example - missing key
+function UserList({ users }: { users: User[] }) {
+  return (
+    <ul>
+      {users.map(user => (
+        <li>{user.name}</li>  // ❌ Missing key prop
+      ))}
+    </ul>
+  );
+}
+```
+
+## Controlled vs Uncontrolled Components
+
+- **Use controlled components** - React controls the form element's value
+- Controlled components are preferred for React applications
+- Use refs for uncontrolled components when necessary
+
+```tsx
+// Good example - controlled component
+function SearchInput() {
+  const [query, setQuery] = useState('');
+  
+  return (
+    <input
+      type="text"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+    />
+  );
+}
+
+// Good example - uncontrolled component with ref (when needed)
+function FileInput() {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
+  const handleSubmit = () => {
+    const file = fileInputRef.current?.files?.[0];
+    // Handle file
+  };
+  
+  return <input ref={fileInputRef} type="file" />;
+}
+```
+
+## Performance Optimization
+
+- **Use React.memo for component memoization** - prevents unnecessary re-renders
+- **Use useMemo and useCallback** - but only when there's a measurable benefit
+- **Code splitting** - use React.lazy and Suspense for large components
+- **Avoid creating objects/functions in render** - can cause unnecessary re-renders
+
+```tsx
+// Good example - React.memo
+const UserCard = React.memo(({ user }: { user: User }) => {
+  return <div>{user.name}</div>;
+});
+
+// Good example - code splitting
+const HeavyComponent = React.lazy(() => import('./HeavyComponent'));
+
+function App() {
+  return (
+    <React.Suspense fallback={<div>Loading...</div>}>
+      <HeavyComponent />
+    </React.Suspense>
+  );
+}
+
+// Bad example - creating object in render
+function Component({ items }: { items: Item[] }) {
+  return (
+    <ChildComponent
+      config={{ filter: 'active', sort: 'name' }}  // ❌ New object every render
+      items={items}
+    />
+  );
+}
+```
+
+## Naming Conventions
+
+- **Component names**: Use PascalCase (e.g., `UserProfile`, `NavigationBar`)
+- **Hook names**: Prefix with `use` and use camelCase (e.g., `useFetch`, `useUserData`)
+- **Event handlers**: Prefix with `handle` or use `on` prefix (e.g., `handleClick`, `onSubmit`)
+- **Boolean props**: Prefix with `is`, `has`, or `should` (e.g., `isLoading`, `hasError`)
+
+```tsx
+// Good example - naming conventions
+function UserProfile({ isLoading, hasError }: { isLoading: boolean; hasError: boolean }) {
+  const userData = useUserData();
+  
+  const handleSubmit = () => {
+    // Handle submit
+  };
+  
+  return <form onSubmit={handleSubmit}>...</form>;
+}
+
+// Bad example - inconsistent naming
+function userProfile({ loading, error }: { loading: boolean; error: boolean }) {  // ❌ Not PascalCase
+  const fetchUser = () => {};  // ❌ Not a hook but looks like one
+  // ...
+}
+```
+
+## File Organization
+
+- **One component per file** - keep components in separate files
+- **Co-locate related files** - keep component, styles, and tests together
+- **Use index files** - for cleaner imports from directories
+
+```
+components/
+├── UserProfile/
+│   ├── UserProfile.tsx
+│   ├── UserProfile.module.css
+│   └── UserProfile.test.tsx
+├── Button/
+│   ├── Button.tsx
+│   └── index.ts
+└── index.ts  // Re-exports
+```
+
+## Error Boundaries
+
+- **Use Error Boundaries** - catch JavaScript errors anywhere in component tree
+- Error boundaries are class components (or use libraries for functional versions)
+- Place error boundaries strategically to catch errors in specific parts of the app
+
+```tsx
+// Error Boundary (must be class component)
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode; fallback: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('Error caught:', error, errorInfo);
+  }
+  
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+// Usage
+function App() {
+  return (
+    <ErrorBoundary fallback={<div>Something went wrong</div>}>
+      <UserProfile />
+    </ErrorBoundary>
+  );
+}
+```
+
+## Best Practices Summary
+
+1. **Use functional components** - prefer hooks over class components
+2. **Follow Rules of Hooks** - call hooks at top level, only from React functions
+3. **Extract custom hooks** - for reusable stateful logic
+4. **Compose components** - favor composition over inheritance
+5. **Memoize wisely** - use React.memo, useMemo, useCallback when beneficial
+6. **Handle side effects** - use useEffect with proper cleanup
+7. **Type your props** - use TypeScript or PropTypes
+8. **Provide keys** - always use stable, unique keys for lists
+9. **Control components** - prefer controlled components
+10. **Optimize performance** - code split, memoize, avoid unnecessary renders
+11. **Follow naming conventions** - PascalCase for components, camelCase for functions
+12. **Organize files** - one component per file, co-locate related files
