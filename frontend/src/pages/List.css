@@ -1,0 +1,82 @@
+.list-page {
+  max-width: 1000px;
+}
+
+.list {
+  display: grid;
+  gap: 1rem;
+}
+
+.card {
+  background: white;
+  padding: 1.5rem;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.card-info h3 {
+  margin: 0 0 0.5rem 0;
+  color: #2c3e50;
+}
+
+.card-info p {
+  margin: 0.25rem 0;
+  color: #7f8c8d;
+}
+
+.meta {
+  display: flex;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.meta span {
+  font-size: 0.875rem;
+  color: #7f8c8d;
+}
+
+.status {
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+.status.open {
+  background-color: #e8f5e9;
+  color: #2e7d32;
+}
+
+.status.closed {
+  background-color: #ffebee;
+  color: #c62828;
+}
+
+.status.in_progress {
+  background-color: #e3f2fd;
+  color: #1565c0;
+}
+
+.status.completed {
+  background-color: #e8f5e9;
+  color: #2e7d32;
+}
+
+.sub-issue {
+  background-color: #f3e5f5;
+  color: #7b1fa2;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+}
+
+.label-color {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid #ddd;
+}
